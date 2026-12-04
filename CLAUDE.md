@@ -301,3 +301,5 @@ Slow gear, Reverse tape (MATCH off), Envelope filter, Warble. LEVEL per preset s
   40 px per item), WIDTH box (SPREAD + PLACE, DETUNE + CENTS). SPACE: knobs + three aligned rows, names inside the chips
   (BODY: type, MIX | FEED: send, ABOVE | GATE switch: HOLD, FADE), DARK in the header. `PolySwellEditor::layoutReport()` /
   ui_snapshot prints "LAYOUT ..." lines: controls overlapping each other or printed text, or leaving their module or box.
+- MOTION re-laid (after dca38b6): three boxes with one anatomy - title row, DEPTH knob, two named settings beside it (VIBRATO: RATE/DELAY, target chip in its title row; TREMOLO: RATE/SHAPE; WIDTH: SPREAD+PLACE, DETUNE+CENTS). Value chips can set property "bare" to drop the unit. EFFECTS tab dots restored (owner's request).
+- 2.3.0 (2026-12-04): the UI review (dca38b6) + MOTION re-layout + EFFECTS tab dots back.

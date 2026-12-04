@@ -1,4 +1,4 @@
-// PolySwell II editor. Layout follows the approved mockup: an oxblood pedal (window, 3 big + 4 small knobs, two
+﻿// PolySwell II editor. Layout follows the approved mockup: an oxblood pedal (window, 3 big + 4 small knobs, two
 // footswitches) and a panel of six tinted modules. Static artwork (enclosure, plates, lettering) is baked once into an
 // image at the current size; knob bodies are baked per size too. Only indicators, LEDs, chips and the window repaint.
 #include "PluginEditor.h"
@@ -403,7 +403,9 @@ struct Look : juce::LookAndFeel_V4
         const float lw = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), label);
         g.drawText (label, b.withTrimmedLeft (8).withWidth (lw + 2), juce::Justification::centredLeft);
         g.setColour (col::chipText);
-        g.drawText (s.getTextFromValue (s.getValue()).toUpperCase(), b.withTrimmedLeft (lw + 14).withTrimmedRight (6), juce::Justification::centredLeft);
+        String v = s.getTextFromValue (s.getValue()).toUpperCase();
+        if (s.getProperties().getWithDefault ("bare", false)) v = v.upToFirstOccurrenceOf (" ", false, false);   // the unit is in the name above
+        g.drawText (v, b.withTrimmedLeft (lw + 14).withTrimmedRight (6), juce::Justification::centredLeft);
     }
 
     std::map<int, juce::Image> bodies;
@@ -2322,6 +2324,14 @@ struct DrawerTab : juce::Component, juce::SettableTooltipClient
             g.setFont (uiFont (11.f, true, 0.3f)); g.setColour (col::ink);
             g.drawText ("EFFECTS", Rect (cx - 40.f, b.getHeight() * 0.42f - 7.f, 80.f, 14.f), juce::Justification::centred);
         }
+        int n = 0;   // one dot per effect, lit while it is on (slot 4 is unused)
+        for (int i = 0; i < 6; ++i)
+        {
+            if (i == 4) continue;
+            const bool lit = (mask >> i) & 1;
+            g.setColour (kMods[i].ac.withAlpha (lit ? 1.f : 0.22f));
+            g.fillEllipse (cx - 2.5f, b.getHeight() - 56.f + (float) n++ * 9.f, 5.f, 5.f);
+        }
     }
     void mouseDown (const juce::MouseEvent&) override { if (onClick) onClick(); }
     void mouseEnter (const juce::MouseEvent&) override { over = true; repaint(); }
@@ -2626,7 +2636,7 @@ struct PolySwellEditor::Board : juce::Component, Host, juce::Timer
                 chip (Chip::toggle, "fbOneWins", "LOUDEST WINS", kMods[1].ac, "LOUDEST WINS: in a chord the loudest note takes most of the feedback, as in a real amp.", g),
                 chip (Chip::menu, "fbMode", "", kMods[1].ac, "Bloom: the feedback grows on held notes. Immediate: an overtone from the pick, like an octave pedal.", g) },
               rowX (1), rowY (1, 0));
-        // MOTION: PER NOTE / TOGETHER in the header; VIBRATO | TREMOLO with their settings in an aligned column; WIDTH below
+        // MOTION: PER NOTE / TOGETHER in the header; three boxes with the same anatomy: a title row, a DEPTH knob, two settings beside it
         {
             const auto r = moduleRect (2);
             const Colour ac = kMods[2].ac;
@@ -2636,21 +2646,42 @@ struct PolySwellEditor::Board : juce::Component, Host, juce::Timer
             mode->setSize (mode->idealWidth(), 22); addAndMakeVisible (mode); g.add (mode);
             mode->setTopLeftPosition (juce::roundToInt (r.getRight() - 12.f - (float) mode->getWidth()), juce::roundToInt (r.getY() + 9.f));
             const float pad = 10.f, gap = 6.f, bw = (r.getWidth() - 2.f * pad - gap) * 0.5f;
-            const float x0 = r.getX() + pad, x1 = x0 + bw + gap, yA = r.getY() + 42.f, hA = 128.f, yB = yA + hA + gap, hB = r.getBottom() - 8.f - yB;
+            const float x0 = r.getX() + pad, x1 = x0 + bw + gap, yA = r.getY() + 42.f, hA = 122.f, yB = yA + hA + gap, hB = r.getBottom() - 8.f - yB;
             const Rect vibBox { x0, yA, bw, hA }, tremBox { x1, yA, bw, hA }, wideBox { x0, yB, 2.f * bw + gap, hB };
             for (auto bx : { vibBox, tremBox, wideBox }) subBoxes.push_back ({ bx, ac });
-            auto knobIn = [&] (const char* id, const char* nm, float cx, float cy, int size)
+            const int chipW = 68, knobS = 46;
+            const float titleH = 24.f;
+            auto title = [&] (const Rect& bx, const char* t)
             {
-                knob (id, nm, 2, cx, cy, ac, g, size);
-                label (nm, { cx - 40.f, cy + (float) size * 0.5f + 1.f, 80.f, 12.f }, 10.f, col::chipText, juce::Justification::centred, true, 0.12f);
+                label (t, { bx.getX() + 10.f, bx.getY() + 4.f, 70.f, 18.f }, 10.5f, ac.interpolatedWith (col::cream, 0.35f), juce::Justification::centredLeft, true, 0.18f);
             };
-            knobIn ("vibDepth", "VIBRATO", vibBox.getX() + 34.f, vibBox.getY() + 46.f, 52);
-            knobIn ("tremolo", "TREMOLO", tremBox.getX() + 34.f, tremBox.getY() + 46.f, 52);
-            const int chipW = 66;
+            auto knobIn = [&] (const char* id, const char* nm, const char* shown, float cx, float cy)
+            {
+                knob (id, nm, 2, cx, cy, ac, g, knobS);
+                label (shown, { cx - 34.f, cy + (float) knobS * 0.5f + 2.f, 68.f, 12.f }, 10.f, col::chipText, juce::Justification::centred, true, 0.12f);
+            };
             auto sizeAll = [&] (std::initializer_list<juce::Component*> cs) { for (auto* c : cs) c->setSize (chipW, 22); };
+            // one box: the knob on the left, its two settings in a column on the right, both centred in the space under the title
+            auto box = [&] (const Rect& bx, float left, float right, const char* id, const char* nm, const char* shown,
+                            juce::Component* c1, const char* n1, juce::Component* c2, const char* n2)
+            {
+                const float mid = bx.getY() + titleH + (bx.getHeight() - titleH) * 0.5f;
+                knobIn (id, nm, shown, left + 30.f, mid - 6.f);
+                const float cx = right - 7.f - (float) chipW * 0.5f;
+                if (c2 == nullptr) { named (c1, n1, cx, mid - 20.f); return; }
+                named (c1, n1, cx, mid - 39.f);
+                named (c2, n2, cx, mid + 1.f);
+            };
+
             auto* vRate = valueChip ("vibRate", "", 0, ac, g);
             auto* vDelay = valueChip ("vibDelay", "", 0, ac, g);
-            auto* vt = chip (Chip::custom, "", "VOICE", ac, "What the vibrato moves (voice, guitar or both). Lit: HUMAN, it starts shallow and slow, then settles.", g);
+            auto* tRate = valueChip ("tremRate", "", 0, ac, g);
+            auto* tShape = chip (Chip::menu, "tremShape", "", ac, "Tremolo shape: sine, triangle or square.", g);
+            sizeAll ({ vRate, vDelay, tRate, tShape });
+
+            // VIBRATO: what it moves (voice, guitar or both) and HUMAN sit in the title row, so both boxes hold two settings
+            title (vibBox, "VIBRATO");
+            auto* vt = chip (Chip::custom, "", "VOICE", ac, "What the vibrato moves: the voice, the guitar or both. Lit: HUMAN, it starts shallow and slow, then settles.", g);
             vt->textFn = [this] { return shortChoice (proc.apvts.getParameter ("vibTarget")->getCurrentValueAsText()); };
             vt->litFn = [this] { return getParam ("vibHuman") > 0.5f; };
             vt->onHover = [this] (bool isOn) { window.setFocus ("vibDepth", isOn); };
@@ -2670,27 +2701,27 @@ struct PolySwellEditor::Board : juce::Component, Host, juce::Timer
                     vt->repaint();
                 });
             };
-            auto* tRate = valueChip ("tremRate", "", 0, ac, g);
-            auto* tShape = chip (Chip::menu, "tremShape", "", ac, "Tremolo shape: sine, triangle or square.", g);
-            sizeAll ({ vRate, vDelay, vt, tRate, tShape });
-            // a column of named settings: name above, chip below, 40 px per item, chips the same width and aligned
-            auto column = [&] (const Rect& bx, std::initializer_list<std::pair<juce::Component*, const char*>> items)
-            {
-                const float cx = bx.getRight() - 10.f - (float) chipW * 0.5f;
-                float y = bx.getY() + 8.f;
-                for (auto& it : items) { named (it.first, it.second, cx, y); y += 40.f; }
-            };
-            column (vibBox, { { vRate, "RATE" }, { vDelay, "DELAY" }, { vt, "ON" } });
-            column (tremBox, { { tRate, "RATE" }, { tShape, "SHAPE" } });
-            // WIDTH: SPREAD (each note its own place) and DETUNE (copies just sharp and flat), title in the corner
-            const float wy = wideBox.getY() + wideBox.getHeight() * 0.5f - 4.f;
-            knobIn ("spread", "SPREAD", wideBox.getX() + 34.f, wy + 2.f, 44);
-            knobIn ("detuneMix", "DETUNE", x1 + 34.f, wy + 2.f, 44);
+            vt->setSize (60, 18);
+            vt->setTopLeftPosition (juce::roundToInt (vibBox.getRight() - 7.f - 60.f), juce::roundToInt (vibBox.getY() + 4.f));
+            box (vibBox, vibBox.getX(), vibBox.getRight(), "vibDepth", "VIBRATO", "DEPTH", vRate, "RATE", vDelay, "DELAY");
+
+            title (tremBox, "TREMOLO");
+            box (tremBox, tremBox.getX(), tremBox.getRight(), "tremolo", "TREMOLO", "DEPTH", tRate, "RATE", tShape, "SHAPE");
+
+            // WIDTH: SPREAD (each note its own place) | DETUNE (copies just sharp and flat), split on the same line as the boxes above
             auto* place = chip (Chip::menu, "spreadMode", "", ac, "How SPREAD places the notes.", g);
             auto* cents = valueChip ("detune", "", 0, ac, g);   // the copies' distance in cents (POG2: 10.1)
             sizeAll ({ place, cents });
-            named (place, "PLACE", vibBox.getRight() - 10.f - (float) chipW * 0.5f, wy - 15.f);
-            named (cents, "CENTS", tremBox.getRight() - 10.f - (float) chipW * 0.5f, wy - 15.f);
+            cents->getProperties().set ("bare", true);
+            {
+                const float mid = wideBox.getY() + wideBox.getHeight() * 0.5f;
+                for (int i = 0; i < 2; ++i)
+                {
+                    const float left = i == 0 ? x0 : x1, right = left + bw;
+                    knobIn (i == 0 ? "spread" : "detuneMix", i == 0 ? "SPREAD" : "DETUNE", i == 0 ? "SPREAD" : "DETUNE", left + 30.f, mid - 6.f);
+                    named (i == 0 ? (juce::Component*) place : (juce::Component*) cents, i == 0 ? "PLACE" : "CENTS", right - 7.f - (float) chipW * 0.5f, mid - 20.f);
+                }
+            }
         }
         // LAYER, across the full width: knobs, octave / MONO / UNISON (a fader) on the left; on the right a scope of the
         // voice's wave (TONE rounds it, UNISON spreads copies that drift in and out of phase) over the nine wave buttons
