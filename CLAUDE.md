@@ -291,3 +291,13 @@ Slow gear, Reverse tape (MATCH off), Envelope filter, Warble. LEVEL per preset s
   Recycle Bin, asked first); "Discard your changes?" before another preset replaces a changed sound; prev/next run through
   the stock presets then the user's. Knobs: Alt-click types a value ("2.5 s", "1.2k"), Shift-drag fine (x6). Right-click a
   module's title: reset it (`moduleParams`). A/B: click the lit slot to copy it to the other.
+- Critical UI review (2026-12-04): settings icon = three dots (`IconButton::more`); SKIN chip gone (settings > Skin); ? beside
+  settings; the settings menu holds only what is not on screen (curve, MATCH, detune, slope, panel duplicates removed).
+  Window time labels at the top of the plot (legend row clear). ATTACK + one curve button (`CurveSeg`: current shape + menu
+  with pictures) centred under the knob; tremolo SHAPE a menu chip. EFFECTS tab without dots. Module subtitles removed (in
+  the LED tooltips). Rows 150 / 252 / 196. FILTER: SLOPE segments (6/12/18/24/48) in the module. MOTION: PER NOTE /
+  TOGETHER in the header (`motionTogether`: one shared LFO clock `motionClock` for tremolo, voice vibrato and the guitar
+  vibrato - not restarted per pick; test 38), VIBRATO | TREMOLO boxes with an aligned 66 px settings column (name above,
+  40 px per item), WIDTH box (SPREAD + PLACE, DETUNE + CENTS). SPACE: knobs + three aligned rows, names inside the chips
+  (BODY: type, MIX | FEED: send, ABOVE | GATE switch: HOLD, FADE), DARK in the header. `PolySwellEditor::layoutReport()` /
+  ui_snapshot prints "LAYOUT ..." lines: controls overlapping each other or printed text, or leaving their module or box.

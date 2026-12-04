@@ -1427,6 +1427,34 @@ int main()
         check(oct05 < 0.5 * fund05, "early in the swell the harmonic stays under the note");
     }
 
+    std::printf("Test 38: MOTION together: one tremolo for every note (depth 1, 4 Hz; 220 Hz at 0 s, 550 Hz at 0.375 s)\n");
+    {
+        const double fa = 220.0, fb = 550.0, tB = 0.375;
+        std::vector<float> x((size_t) at(3.0));
+        for (size_t i = 0; i < x.size(); ++i)
+        {
+            const double t = (double) i / kSr;
+            x[i] = (float) (0.15 * std::sin(2 * kPi * fa * t) + (t >= tB ? 0.15 * std::sin(2 * kPi * fb * t) : 0.0));
+        }
+        auto inStep = [&](bool together)   // correlation of the two notes' level over time (1 = pulsing together)
+        {
+            Params p; p.attackMs = 10.f; p.tremDepth = 1.f; p.tremRateHz = 4.f; p.motionTogether = together;
+            const Out o = run(x, p);
+            const int lat = kLatencySamples, w = 1200;
+            std::vector<double> ea, eb;
+            for (double t = 1.0; t < 2.8; t += 0.02) { ea.push_back(amp(o.wet, at(t) + lat - w / 2, w, fa)); eb.push_back(amp(o.wet, at(t) + lat - w / 2, w, fb)); }
+            double ma = 0, mb = 0; for (size_t k = 0; k < ea.size(); ++k) { ma += ea[k]; mb += eb[k]; }
+            ma /= (double) ea.size(); mb /= (double) eb.size();
+            double sab = 0, saa = 0, sbb = 0;
+            for (size_t k = 0; k < ea.size(); ++k) { sab += (ea[k] - ma) * (eb[k] - mb); saa += (ea[k] - ma) * (ea[k] - ma); sbb += (eb[k] - mb) * (eb[k] - mb); }
+            return sab / std::sqrt(saa * sbb + 1e-12);
+        };
+        const double perNote = inStep(false), together = inStep(true);
+        std::printf("  the two notes' pulses: per note r = %.2f, together r = %.2f\n", perNote, together);
+        check(perNote < -0.3, "per note: each note pulses on its own phase (here opposite)");
+        check(together > 0.7, "together: both notes pulse in step");
+    }
+
     std::printf("%s\n", failures ? "SOME TESTS FAILED" : "ALL TESTS PASSED");
     return failures ? 1 : 0;
 }

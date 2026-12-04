@@ -295,6 +295,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PolySwellProcessor::createLa
     // swell character (VG-8 BOWED spec): shape of the swell, smooth re-picks, EVEN (picks levelled)
     l.add (std::make_unique<juce::AudioParameterChoice> (PID { "swellShape", 1 }, "Swell Shape", juce::StringArray { "Slow", "Bowed", "POG2" }, 2));   // "Slow" was "Classic" (display only)
     l.add (std::make_unique<juce::AudioParameterBool> (PID { "smoothRepick", 1 }, "Smooth Re-pick", false));
+    l.add (std::make_unique<juce::AudioParameterBool> (PID { "motionTogether", 1 }, "Motion Together", false));   // per note (off) / one shared LFO
     l.add (std::make_unique<juce::AudioParameterBool> (PID { "levelMatch", 1 }, "Level-matched Swell", true));   // on by default: closest to the POG2 on plucks
     // FEEDBACK amp model (PolySwell II)
     l.add (std::make_unique<juce::AudioParameterBool> (PID { "fbAmp", 1 }, "Feedback Amp Model", true));
@@ -599,6 +600,7 @@ void PolySwellProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     p.voiceMix      = voiceMix;
     p.voiceWave     = juce::jlimit (0, 8, (int) std::lround (ex.voiceWave->load()));
     p.voiceGlide    = pGlide->load(); p.voiceMono = pMono->load() > 0.5f; p.vibHuman = pVibHuman->load() > 0.5f;
+    p.motionTogether = apvts.getRawParameterValue ("motionTogether")->load() > 0.5f;
     p.voiceOct      = juce::jlimit (0, 2, (int) std::lround (ex.voiceOct->load()));
     p.voiceToneHz   = ex.voiceTone->load();
     // the voice controls PolySwell II does not show are neutral (CHARACTER drives the living ones)

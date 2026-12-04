@@ -115,6 +115,7 @@ struct Params
     float voiceGlide = 0.0f;     // s: GLIDE, a new single note slides from the previous one (0 = off)
     bool  voiceMono  = false;    // MONO: the voice plays only your newest note (lead lines), others fade
     bool  vibHuman   = false;    // HUMAN vibrato: deepens over ~0.9 s, starts a bit slower, wanders slightly in rate
+    bool  motionTogether = false; // MOTION: false = vibrato and tremolo per note (from each pick), true = one shared LFO
     int   midiOut    = 0;        // MIDI out from the tracked notes: 0 off, 1 notes (channel 1), 2 MPE (per-note bend)    // BODY: the measured VG-8 BOWED tone curve as a fixed EQ on the guitar path
     float sustain    = 0.0f;     // 0 .. 1
     float freqHz     = 2000.0f;  // LPF cutoff / sweep end
@@ -699,6 +700,7 @@ private:
         const float maxBoost  = std::pow(10.0f, params.sustainMaxDb * sus / 20.0f);
         const float fbMaxBoost = std::pow(10.0f, params.sustainMaxDb / 20.0f);   // MAX caps sustain and feedback holds
         const float fbRiseInc  = dt / std::max(params.fbRiseSec, 0.05f);
+        motionClock = std::fmod(motionClock + dt, 1000.f);   // the shared LFO time (MOTION "together")
         const bool  tremOn     = params.tremDepth > 0.f;
 
         // frame-rate smoothing of the filter controls
@@ -866,7 +868,7 @@ private:
                 g *= 1.f + (boost - 1.f) * gate;
             }
             // 3b) per-note tremolo: this note's own LFO, starting at full level at its pick
-            if (tremOn) g *= 1.f - params.tremDepth * tremLfo(noteTime[i]);
+            if (tremOn) g *= 1.f - params.tremDepth * tremLfo(params.motionTogether ? motionClock : noteTime[i]);
             g *= fbDuck[i];      // amp model: the note makes room for its fed-back harmonic
             gain[i] = g;
 
@@ -1114,6 +1116,8 @@ private:
     float vibFactor(size_t i) const
     {
         if (params.vibCents <= 0.f || params.vibTarget == 1) return 1.f;   // target "guitar": the voice stays straight
+        if (params.motionTogether)   // one vibrato for every note: no delay, no fade-in, the shared clock
+            return std::exp2(params.vibCents * std::sin(2.f * kPi * params.vibRateHz * motionClock) / 1200.f);
         const float t   = noteTime[i];
         if (params.vibHuman)
         {
@@ -1191,9 +1195,11 @@ private:
             const float a = std::clamp((age - params.vibDelaySec) / 0.9f, 0.f, 1.f);
             target = a * a * (3.f - 2.f * a);
         }
+        if (params.motionTogether) target = on ? 1.f : 0.f;   // together: always on, never restarted by a pick
         gvAmt += (target - gvAmt) * (1.f - std::exp(-1.f / (0.02f * sr)));
         const float w = 2.f * kPi * std::max(params.vibRateHz, 0.5f);
-        if (params.vibHuman && age >= params.vibDelaySec && target > 0.f)
+        if (params.motionTogether) gvPhase = std::fmod(gvPhase + w / sr, 2.f * kPi);   // free-running
+        else if (params.vibHuman && age >= params.vibDelaySec && target > 0.f)
         {
             const float x = age - params.vibDelaySec;
             if (x < 1.f / sr) gvPhase = 0.f;
@@ -1697,6 +1703,7 @@ private:
     std::array<bool, kBins> onsetBin {};
 
     // feedback
+    float motionClock = 0.f;   // s, the shared LFO time for MOTION "together" (wraps at 1000 s)
     std::array<float, kBins> fbAmt {}, fbHold {}, prevArg {}, instBin {}, subPhPrev {}, subPhCur {};
 
     // voice / vibrato

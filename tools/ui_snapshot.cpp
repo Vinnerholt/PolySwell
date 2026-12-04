@@ -300,6 +300,7 @@ int main (int argc, char** argv)
 
     feedChord (proc, 0.6, t); pump (300);
     shoot (e, out.getChildFile ("1_default.png"));
+    if (pe != nullptr) for (auto& l : pe->layoutReport()) std::printf ("LAYOUT %s\n", l.toRawUTF8());
 
     // a sound with most things in use, one module off, the pad held
     setParam (proc, "sustain", 0.5f); setParam (proc, "feedback", 0.6f); setParam (proc, "touch", 0.4f);

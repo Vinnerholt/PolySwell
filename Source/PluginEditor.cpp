@@ -87,7 +87,7 @@ Rect moduleRect (int i)
     const float x0 = kPanelX + 12, y0 = kPanelY + 12;
     if (i == 4) return {};
     // rows: FILTER | FEEDBACK (short: one row of settings), MOTION | SPACE, LAYER across the full width
-    constexpr float h0 = 150.f, h1 = 232.f, h2 = 3.f * kModH - h0 - h1;
+    constexpr float h0 = 150.f, h1 = 252.f, h2 = 3.f * kModH - h0 - h1;
     const float y1 = y0 + h0 + 12.f, y2 = y1 + h1 + 12.f;
     if (i == 3) return { x0, y2, kPanelW - 24, h2 };
     const float col = (i == 1 || i == 5) ? 1.f : 0.f;
@@ -98,7 +98,7 @@ struct ModDef { const char* title; const char* sub; const char* onId; Colour ac;
 const ModDef kMods[6] = {
     { "FILTER",   "Sweeps each note",        "filterOn",   col::filter },
     { "FEEDBACK", "Amp in the room",         "feedbackOn", col::feedback },
-    { "MOTION",   "Movement per note",       "motionOn",   col::motion },
+    { "MOTION",   "Vibrato, tremolo and width", "motionOn", col::motion },
     { "LAYER",    "Synth under each note",   "voiceOn",    col::layer },
     { "",         "",                        nullptr,      col::hold },   // unused slot (HOLD was removed)
     { "SPACE",    "Body and room",           "smearOn",    col::space } };
@@ -743,7 +743,7 @@ struct FootSwitch : juce::Component, juce::SettableTooltipClient
 
 struct IconButton : juce::Button
 {
-    enum Icon { prev, next, undo, redo, gear, panel };
+    enum Icon { prev, next, undo, redo, gear, panel, more };
     IconButton (Icon i, const String& tip) : juce::Button (tip), icon (i) { setTooltip (tip); setMouseCursor (juce::MouseCursor::PointingHandCursor); }
     void paintButton (Graphics& g, bool over, bool down) override
     {
@@ -771,6 +771,9 @@ struct IconButton : juce::Button
             case gear:
                 p.addEllipse (c - 2.4f, cy - 2.4f, 4.8f, 4.8f);
                 for (int i = 0; i < 8; ++i) { const float a = kPi * (float) i / 4.f; p.startNewSubPath (c + std::sin (a) * 4.6f, cy + std::cos (a) * 4.6f); p.lineTo (c + std::sin (a) * 6.6f, cy + std::cos (a) * 6.6f); }
+                break;
+            case more:   // settings: three dots
+                for (int i = -1; i <= 1; ++i) p.addEllipse (c + (float) i * 5.f - 1.2f, cy - 1.2f, 2.4f, 2.4f);
                 break;
             case panel:
                 p.addRoundedRectangle (c - 6.5f, cy - 5.f, 13.f, 10.f, 1.5f); p.startNewSubPath (c - 2.f, cy - 5.f); p.lineTo (c - 2.f, cy + 5.f);
@@ -1785,7 +1788,7 @@ struct SignalWindow : juce::Component, juce::Timer, juce::TooltipClient
             g.setColour (cGlow.withAlpha (0.09f)); g.fillRect (tx (sec), pa.getY(), 1.f, pa.getHeight());
             if (sec < 0.4f) continue;   // 0.25 s: a line, no label (it would crowd 0.5 s)
             const String lab = sec < 1.f ? String (".5 S") : String ((int) sec) + " S";
-            g.setColour (cText.withAlpha (0.4f)); g.drawText (lab, Rect (tx (sec) + 2.f, pa.getBottom() + 1.f, 30.f, 9.f), juce::Justification::centredLeft);
+            g.setColour (cText.withAlpha (0.4f)); g.drawText (lab, Rect (tx (sec) + 2.f, pa.getY() + 1.f, 30.f, 9.f), juce::Justification::centredLeft);
         }
         for (float db : { -6.f, -12.f, -24.f })   // faint level lines
         {
@@ -1859,7 +1862,7 @@ struct SignalWindow : juce::Component, juce::Timer, juce::TooltipClient
             g.setColour (cGlow.withAlpha (0.2f)); g.fillRect (fr.getX(), FY (0.f), fr.getWidth(), 1.f);
             for (float f : { 100.f, 1000.f, 10000.f }) { g.setColour (cGlow.withAlpha (0.09f)); g.fillRect (FX (f), fr.getY(), 1.f, fr.getHeight()); }
             g.setFont (monoFont (9.f)); g.setColour (cText.withAlpha (0.4f));
-            g.drawText ("1K", Rect (FX (1000.f) + 2.f, fr.getBottom() + 1.f, 20.f, 9.f), juce::Justification::centredLeft);
+            g.drawText ("1K", Rect (FX (1000.f) + 2.f, fr.getY() + 1.f, 20.f, 9.f), juce::Justification::centredLeft);
             const int slope = juce::roundToInt (P ("slope"));
             const float q0 = slope == 4 ? 1.f : 0.5f, q = q0 * std::pow (10.f / q0, juce::jlimit (0.f, 1.f, P ("res")));
             auto resp = [&] (float cut)
@@ -2161,50 +2164,58 @@ struct MiniToggle : juce::Component, juce::SettableTooltipClient
     Bound bound;
 };
 
-// the swell curve as three printed pictures on the pedal: POG2 (fast, then a long tail), SLOW (quiet start), BOWED (S)
+// the swell curve as one printed button showing the current curve's shape; click: the three curves (POG2, SLOW, BOWED)
 struct CurveSeg : juce::Component, juce::SettableTooltipClient
 {
     CurveSeg (PolySwellProcessor& p, const Skin* const* s) : skin (s), bound (p, "swellShape", [this] { repaint(); })
     {
         setMouseCursor (juce::MouseCursor::PointingHandCursor);
         setTooltip ("CURVE: how a note fades in over ATTACK. POG2 (default, measured from the pedal): loud quickly, then a long tail. "
-                    "SLOW: starts quiet and grows evenly, for slow pads. BOWED: an S-curve, like a bow. Right-click: MIDI learn.");
+                    "SLOW: starts quiet and grows evenly, for slow pads. BOWED: an S-curve, like a bow. Click to choose. Right-click: MIDI learn.");
     }
-    static constexpr int kOrder[3] = { 2, 0, 1 };   // POG2, SLOW, BOWED (swellShape values)
     static float shape (int v, float x)
     {
         if (v == 2) return (1.f - std::exp (-3.f * x)) / (1.f - std::exp (-3.f));
         if (v == 0) return x * x;
         return std::pow ((1.f - std::exp (-3.1f * x)) / (1.f - std::exp (-3.1f)), 2.45f);
     }
+    static juce::Path curvePath (int v, Rect ic)
+    {
+        juce::Path p;
+        for (int k = 0; k <= 20; ++k)
+        {
+            const float x = (float) k / 20.f, px = ic.getX() + x * ic.getWidth(), py = ic.getBottom() - shape (v, x) * ic.getHeight();
+            if (k == 0) p.startNewSubPath (px, py); else p.lineTo (px, py);
+        }
+        return p;
+    }
     void paint (Graphics& g) override
     {
         if (skin == nullptr || *skin == nullptr) return;
         const Skin& sk = **skin;
         const auto b = getLocalBounds().toFloat().reduced (0.5f);
-        const float w = b.getWidth() / 3.f;
-        const int cur = juce::roundToInt (bound.value);
-        for (int i = 0; i < 3; ++i)
-        {
-            const Rect c (b.getX() + w * (float) i, b.getY(), w, b.getHeight());
-            const bool on = kOrder[i] == cur;
-            if (on) { g.setColour (sk.accent); g.fillRoundedRectangle (c.reduced (1.f), 3.f); }
-            const Rect ic = c.reduced (5.f, 3.5f);
-            juce::Path p;
-            for (int k = 0; k <= 20; ++k)
-            {
-                const float x = (float) k / 20.f, px = ic.getX() + x * ic.getWidth(), py = ic.getBottom() - shape (kOrder[i], x) * ic.getHeight();
-                if (k == 0) p.startNewSubPath (px, py); else p.lineTo (px, py);
-            }
-            g.setColour (on ? sk.onAccent : sk.ink.withAlpha (0.85f));
-            g.strokePath (p, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        }
         g.setColour (sk.ink.withAlpha (0.7f)); g.drawRoundedRectangle (b, 4.f, 1.f);
+        g.setColour (sk.ink);
+        g.strokePath (curvePath (juce::roundToInt (bound.value), Rect (b.getX() + 5.f, b.getY() + 3.5f, b.getWidth() - 17.f, b.getHeight() - 7.f)),
+                      juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        juce::Path t; const float x = b.getRight() - 6.f, y = b.getCentreY() - 1.5f;
+        t.addTriangle (x - 3.f, y, x + 3.f, y, x, y + 3.8f);
+        g.fillPath (t);
     }
     void mouseDown (const juce::MouseEvent& e) override
     {
         if (e.mods.isPopupMenu()) { if (onMenu) onMenu(); return; }
-        bound.set ((float) kOrder[juce::jlimit (0, 2, (int) (e.position.x / ((float) getWidth() / 3.f)))]);
+        juce::PopupMenu m;
+        const int order[3] = { 2, 0, 1 }; const char* names[3] = { "POG2 (default): loud quickly, long tail", "SLOW: starts quiet, grows evenly", "BOWED: an S-curve" };
+        for (int k = 0; k < 3; ++k)
+        {
+            auto d = std::make_unique<juce::DrawablePath>();
+            d->setPath (curvePath (order[k], Rect (0.f, 0.f, 22.f, 12.f)));
+            d->setFill (juce::FillType()); d->setStrokeFill (Colour (0xffe9dcc4)); d->setStrokeType (juce::PathStrokeType (1.6f));
+            m.addItem (1 + order[k], names[k], true, juce::roundToInt (bound.value) == order[k], std::move (d));
+        }
+        m.setLookAndFeel (&getLookAndFeel());
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [this] (int r) { if (r > 0) bound.set ((float) (r - 1)); });
     }
     std::function<void()> onMenu;
     const Skin* const* skin;
@@ -2310,12 +2321,6 @@ struct DrawerTab : juce::Component, juce::SettableTooltipClient
             g.addTransform (juce::AffineTransform::rotation (-kPi * 0.5f, cx, b.getHeight() * 0.42f));
             g.setFont (uiFont (11.f, true, 0.3f)); g.setColour (col::ink);
             g.drawText ("EFFECTS", Rect (cx - 40.f, b.getHeight() * 0.42f - 7.f, 80.f, 14.f), juce::Justification::centred);
-        }
-        for (int i = 0; i < 6; ++i)
-        {
-            const bool lit = (mask >> i) & 1;
-            g.setColour (kMods[i].ac.withAlpha (lit ? 1.f : 0.22f));
-            g.fillEllipse (cx - 2.5f, b.getHeight() - 62.f + (float) i * 9.f, 5.f, 5.f);
         }
     }
     void mouseDown (const juce::MouseEvent&) override { if (onClick) onClick(); }
@@ -2463,10 +2468,6 @@ struct PolySwellEditor::Board : juce::Component, Host, juce::Timer
         helpC->litFn = [this] { return helpMode; };
         helpC->setSize (26, 22); helpC->arrow = false;
         helpC->onPress = [this] { helpMode = ! helpMode; editor.setHelpMode (helpMode); helpC->repaint(); };
-        skinC = chip (Chip::custom, "", "SKIN", col::amber, "Skin: the pedal's plate and colours (Sunburst, Lagoon, Midnight).", barOnly);
-        skinC->textFn = [this] { return "SKIN " + String (skinAt (proc.uiSkin).name).toUpperCase(); };
-        skinC->setSize (176, 22);
-        skinC->onPress = [this] { skinMenu (skinC); };
         for (int i = 0; i < 2; ++i)
         {
             auto* c = chip (Chip::custom, "", i == 0 ? "A" : "B", col::amber, "A / B: two versions of the sound to compare. Click the other one to switch; click the lit one to copy it to the other.", barOnly);
@@ -2499,12 +2500,12 @@ struct PolySwellEditor::Board : juce::Component, Host, juce::Timer
         undoB.setVisible (open); redoB.setVisible (open);
         if (open)
         {
-            redoB.setBounds (right - 98, y - 3, 28, 28);
-            undoB.setBounds (right - 130, y - 3, 28, 28);
-            abC[1]->setTopLeftPosition (right - 168, y); abC[0]->setTopLeftPosition (right - 196, y);
-            skinC->setTopLeftPosition (right - 196 - 10 - skinC->getWidth(), y);
+            // right: A / B | undo, redo | ?, settings, panel
+            helpC->setTopLeftPosition (right - 60 - 8 - helpC->getWidth(), y);
+            redoB.setBounds (right - 136, y - 3, 28, 28);
+            undoB.setBounds (right - 168, y - 3, 28, 28);
+            abC[1]->setTopLeftPosition (right - 206, y); abC[0]->setTopLeftPosition (right - 234, y);
             saveC->setTopLeftPosition (54 + lcdW + 44, y);
-            helpC->setTopLeftPosition (saveC->getRight() + 8, y);
         }
     }
 
@@ -2526,7 +2527,10 @@ struct PolySwellEditor::Board : juce::Component, Host, juce::Timer
                 auto prev = bigKnob->onDragStart;
                 bigKnob->onDragStart = [this, prev] { if (getParam ("filterOn") < 0.5f) setParam ("filterOn", 1.f); if (prev) prev(); };
             }
-            label (bn[i], { px + bx[i] - 60 - (i == 0 ? 10.f : 0.f), py + (i == 1 ? 306.f : 327.f), 120, 16 }, i == 1 ? 10.5f : 13.f, col::ink, juce::Justification::centred, true, 0.18f);
+            if (i == 0)   // ATTACK + its curve button, centred together under the knob
+                label (bn[i], { px + bx[i] - 47.f, py + 327.f, 64.f, 16.f }, 13.f, col::ink, juce::Justification::centredLeft, true, 0.18f);
+            else
+                label (bn[i], { px + bx[i] - 60, py + (i == 1 ? 306.f : 327.f), 120, 16 }, i == 1 ? 10.5f : 13.f, col::ink, juce::Justification::centred, true, 0.18f);
         }
         // row 2 in two printed groups: how the swell follows your playing | what comes out
         struct Grp { const char* title; float x, w; std::vector<std::pair<const char*, const char*>> ks; std::vector<float> xs; };
@@ -2555,7 +2559,7 @@ struct PolySwellEditor::Board : juce::Component, Host, juce::Timer
         label ("ON", { px + 128 - 20, py + 592, 40, 14 }, 12.f, col::ink, juce::Justification::centred, true, 0.18f);
         // CURVE: three pictures beside the printed ATTACK label (the curve belongs to ATTACK): POG2 (default), SLOW, BOWED
         curveSeg = std::make_unique<CurveSeg> (proc, &currentSkin);
-        curveSeg->setBounds (juce::roundToInt (px + 103), juce::roundToInt (py + 327), 69, 19);   // clear of SUSTAIN's label
+        curveSeg->setBounds (juce::roundToInt (px + 84 + 17), juce::roundToInt (py + 326), 34, 18);   // beside the ATTACK label
         static_cast<CurveSeg*> (curveSeg.get())->onMenu = [this] { midiMenu ("swellShape", *curveSeg); };
         addAndMakeVisible (*curveSeg);
         // MATCH: a mini toggle mirroring the LED on the other side of the footswitch
@@ -2597,48 +2601,58 @@ struct PolySwellEditor::Board : juce::Component, Host, juce::Timer
         {
             if (i == 4) continue;   // unused slot (was HOLD)
             const auto r = moduleRect (i);
-            Led* l = leds.add (new Led (proc, kMods[i].onId, false, String (kMods[i].title) + ": click to switch this module on or off. Right-click its title: reset it."));
+            Led* l = leds.add (new Led (proc, kMods[i].onId, false, String (kMods[i].title) + " (" + String (kMods[i].sub).toLowerCase() + "): click to switch it on or off. Right-click its title: reset it."));
             l->onUserToggle = [this, id = kMods[i].onId] { wakeModule (id); };
             l->setBounds (juce::roundToInt (r.getX() + 3), juce::roundToInt (r.getY() + 2), 36, 36);   // the glow needs ~32 px
             addAndMakeVisible (l); g.add (l);
             label (kMods[i].title, { r.getX() + 62, r.getY() + 10, 120, 20 }, 16.f, kMods[i].ac.interpolatedWith (col::cream, 0.4f), juce::Justification::centredLeft, true, 0.2f);
             const float tw = juce::GlyphArrangement::getStringWidth (uiFont (16.f, true, 0.2f), kMods[i].title);
-            label (kMods[i].sub, { r.getX() + 72 + tw, r.getY() + 11, r.getWidth() - 84 - tw, 20 }, 12.5f, col::dimText, juce::Justification::centredLeft, false, 0.03f);
+            juce::ignoreUnused (tw);
         }
 
         // FILTER (BODY moved to SPACE: it is a fixed resonance on the whole sound, not a per-note sweep)
         knobRow (0, { { "mod", "MOD" }, { "res", "RES" }, { "pickFilter", "DYN" } });
+        {
+            auto* slope = segs.add (new Seg (proc, "slope", { { "6", 0 }, { "12", 1 }, { "18", 4 }, { "24", 2 }, { "48", 3 } }, kMods[0].ac));
+            slope->setTooltip ("SLOPE: how steeply the filter cuts, in dB per octave. 18 = the POG2's.");
+            slope->setSize (slope->idealWidth(), 22); addAndMakeVisible (slope); panelOnly.add (slope);
+            label ("SLOPE", { rowX (0), rowY (0, 0), 46.f, 22.f }, 10.5f, col::chipText, juce::Justification::centredLeft, true, 0.2f);
+            label ("DB / OCT", { rowX (0) + 54.f + (float) slope->getWidth() + 8.f, rowY (0, 0), 60.f, 22.f }, 9.5f, col::dimText, juce::Justification::centredLeft, true, 0.12f);
+            slope->setTopLeftPosition (juce::roundToInt (rowX (0) + 54.f), juce::roundToInt (rowY (0, 0)));
+        }
         // FEEDBACK
         knobRow (1, { { "feedback", "FEEDBACK" }, { "fbDistance", "DISTANCE" }, { "fbRise", "RISE" }, { "fbTone", "TONE" } });
         flow ({ chip (Chip::toggle, "fbAmp", "REAL AMP", kMods[1].ac, "REAL AMP: the amp-in-the-room model. DISTANCE picks the harmonic, it takes over from the note, muting the string stops it.", g),
                 chip (Chip::toggle, "fbOneWins", "LOUDEST WINS", kMods[1].ac, "LOUDEST WINS: in a chord the loudest note takes most of the feedback, as in a real amp.", g),
                 chip (Chip::menu, "fbMode", "", kMods[1].ac, "Bloom: the feedback grows on held notes. Immediate: an overtone from the pick, like an octave pedal.", g) },
               rowX (1), rowY (1, 0));
-        // MOTION: VIBRATO | TREMOLO on top (each knob with its settings beside it), SPREAD | DETUNE below
+        // MOTION: PER NOTE / TOGETHER in the header; VIBRATO | TREMOLO with their settings in an aligned column; WIDTH below
         {
             const auto r = moduleRect (2);
             const Colour ac = kMods[2].ac;
-            const float bw = (r.getWidth() - 24.f) * 0.5f, x0 = r.getX() + 10.f, x1 = x0 + bw + 4.f;
-            const float yA = r.getY() + 38.f, hA = 112.f, yB = yA + hA + 4.f, hB = r.getBottom() - 8.f - yB;
-            // the bottom: one WIDTH box - SPREAD (each note its own place) and DETUNE (copies just sharp and flat)
-            const Rect wide { x0, yB, 2.f * bw + 4.f, hB };
-            const Rect boxes[4] = { { x0, yA, bw, hA }, { x1, yA, bw, hA }, { x0, yB, bw, hB }, { x1, yB, bw, hB } };
-            const char* ids[4] = { "vibDepth", "tremolo", "spread", "detuneMix" }; const char* names[4] = { "VIBRATO", "TREMOLO", "SPREAD", "DETUNE" };
-            subBoxes.push_back ({ wide, ac });
-            label ("WIDTH", { wide.getCentreX() - 30.f, yB + 3.f, 60.f, 12.f }, 9.5f, col::dimText, juce::Justification::centred, true, 0.2f);
-            for (int c = 0; c < 4; ++c)
+            auto* mode = segs.add (new Seg (proc, "motionTogether", { { "PER NOTE", 0 }, { "TOGETHER", 1 } }, ac));
+            mode->setTooltip ("PER NOTE: each note gets its own vibrato and tremolo, starting at its pick. TOGETHER: one vibrato and "
+                              "tremolo for everything, like a classic pedal. (SPREAD is always per note; DETUNE is always on the whole sound.)");
+            mode->setSize (mode->idealWidth(), 22); addAndMakeVisible (mode); g.add (mode);
+            mode->setTopLeftPosition (juce::roundToInt (r.getRight() - 12.f - (float) mode->getWidth()), juce::roundToInt (r.getY() + 9.f));
+            const float pad = 10.f, gap = 6.f, bw = (r.getWidth() - 2.f * pad - gap) * 0.5f;
+            const float x0 = r.getX() + pad, x1 = x0 + bw + gap, yA = r.getY() + 42.f, hA = 128.f, yB = yA + hA + gap, hB = r.getBottom() - 8.f - yB;
+            const Rect vibBox { x0, yA, bw, hA }, tremBox { x1, yA, bw, hA }, wideBox { x0, yB, 2.f * bw + gap, hB };
+            for (auto bx : { vibBox, tremBox, wideBox }) subBoxes.push_back ({ bx, ac });
+            auto knobIn = [&] (const char* id, const char* nm, float cx, float cy, int size)
             {
-                const auto& bx = boxes[c];
-                if (c < 2) subBoxes.push_back ({ bx, ac });
-                const float kcx = bx.getX() + 32.f, kcy = bx.getY() + (c < 2 ? 40.f : 28.f);
-                knob (ids[c], names[c], 2, kcx, kcy, ac, g, 50);
-                label (names[c], { kcx - 40.f, kcy + 26.f, 80.f, 12.f }, 10.f, col::chipText, juce::Justification::centred, true, 0.12f);
-            }
-            auto valueOnly = [&] (const char* id) { return valueChip (id, "", 0, ac, g); };
+                knob (id, nm, 2, cx, cy, ac, g, size);
+                label (nm, { cx - 40.f, cy + (float) size * 0.5f + 1.f, 80.f, 12.f }, 10.f, col::chipText, juce::Justification::centred, true, 0.12f);
+            };
+            knobIn ("vibDepth", "VIBRATO", vibBox.getX() + 34.f, vibBox.getY() + 46.f, 52);
+            knobIn ("tremolo", "TREMOLO", tremBox.getX() + 34.f, tremBox.getY() + 46.f, 52);
+            const int chipW = 66;
+            auto sizeAll = [&] (std::initializer_list<juce::Component*> cs) { for (auto* c : cs) c->setSize (chipW, 22); };
+            auto* vRate = valueChip ("vibRate", "", 0, ac, g);
+            auto* vDelay = valueChip ("vibDelay", "", 0, ac, g);
             auto* vt = chip (Chip::custom, "", "VOICE", ac, "What the vibrato moves (voice, guitar or both). Lit: HUMAN, it starts shallow and slow, then settles.", g);
             vt->textFn = [this] { return shortChoice (proc.apvts.getParameter ("vibTarget")->getCurrentValueAsText()); };
             vt->litFn = [this] { return getParam ("vibHuman") > 0.5f; };
-            vt->setSize (64, 22);
             vt->onHover = [this] (bool isOn) { window.setFocus ("vibDepth", isOn); };
             vt->onPress = [this, vt]
             {
@@ -2656,18 +2670,27 @@ struct PolySwellEditor::Board : juce::Component, Host, juce::Timer
                     vt->repaint();
                 });
             };
-            const float sx0 = boxes[0].getRight() - 38.f, sx1 = boxes[1].getRight() - 38.f;
-            named (valueOnly ("vibRate"), "RATE", sx0, yA + 3.f);
-            named (valueOnly ("vibDelay"), "DELAY", sx0, yA + 37.f);
-            named (vt, "ON", sx0, yA + 71.f);
-            named (valueOnly ("tremRate"), "RATE", sx1, yA + 3.f);
-            auto* shape = shapeSegs.add (new ShapeSeg (proc, "tremShape", ac));
-            shape->setSize (66, 22); addAndMakeVisible (shape); g.add (shape);
-            named (shape, "SHAPE", sx1, yA + 37.f);
-            auto* mode = chip (Chip::menu, "spreadMode", "", ac, "How SPREAD places the notes.", g); mode->setSize (64, 22);
-            named (mode, "PLACE", boxes[2].getRight() - 38.f, yB + 16.f);
+            auto* tRate = valueChip ("tremRate", "", 0, ac, g);
+            auto* tShape = chip (Chip::menu, "tremShape", "", ac, "Tremolo shape: sine, triangle or square.", g);
+            sizeAll ({ vRate, vDelay, vt, tRate, tShape });
+            // a column of named settings: name above, chip below, 40 px per item, chips the same width and aligned
+            auto column = [&] (const Rect& bx, std::initializer_list<std::pair<juce::Component*, const char*>> items)
+            {
+                const float cx = bx.getRight() - 10.f - (float) chipW * 0.5f;
+                float y = bx.getY() + 8.f;
+                for (auto& it : items) { named (it.first, it.second, cx, y); y += 40.f; }
+            };
+            column (vibBox, { { vRate, "RATE" }, { vDelay, "DELAY" }, { vt, "ON" } });
+            column (tremBox, { { tRate, "RATE" }, { tShape, "SHAPE" } });
+            // WIDTH: SPREAD (each note its own place) and DETUNE (copies just sharp and flat), title in the corner
+            const float wy = wideBox.getY() + wideBox.getHeight() * 0.5f - 4.f;
+            knobIn ("spread", "SPREAD", wideBox.getX() + 34.f, wy + 2.f, 44);
+            knobIn ("detuneMix", "DETUNE", x1 + 34.f, wy + 2.f, 44);
+            auto* place = chip (Chip::menu, "spreadMode", "", ac, "How SPREAD places the notes.", g);
             auto* cents = valueChip ("detune", "", 0, ac, g);   // the copies' distance in cents (POG2: 10.1)
-            named (cents, "CENTS", boxes[3].getRight() - 46.f, yB + 16.f);
+            sizeAll ({ place, cents });
+            named (place, "PLACE", vibBox.getRight() - 10.f - (float) chipW * 0.5f, wy - 15.f);
+            named (cents, "CENTS", tremBox.getRight() - 10.f - (float) chipW * 0.5f, wy - 15.f);
         }
         // LAYER, across the full width: knobs, octave / MONO / UNISON (a fader) on the left; on the right a scope of the
         // voice's wave (TONE rounds it, UNISON spreads copies that drift in and out of phase) over the nine wave buttons
@@ -2701,46 +2724,42 @@ struct PolySwellEditor::Board : juce::Component, Host, juce::Timer
             waveGrid->setBounds (juce::roundToInt (wx + 8.f), juce::roundToInt (r.getY() + 102.f), juce::roundToInt (ww - 16.f), juce::roundToInt (r.getHeight() - 116.f));
             addAndMakeVisible (*waveGrid); g.add (waveGrid.get());
         }
-        // SPACE ("Body and room"): the reverb's three knobs; below them the instrument BODY, what feeds the reverb (INPUT)
-        // and how it stops (GATE), each in a box; DARK in the header
+        // SPACE ("Body and room"): the reverb's knobs; then three aligned rows - BODY, INPUT, GATE - names inside the chips
         {
             const auto r = moduleRect (5);
             const Colour ac = kMods[5].ac;
             knobRow (5, { { "smearSize", "SIZE" }, { "smearLevel", "LEVEL" }, { "smearDrive", "DRIVE" } });
-            const float bw = (r.getWidth() - 20.f - 8.f) / 3.f, by = r.getY() + 120.f, bh = r.getHeight() - 128.f;
-            const float x0 = r.getX() + 10.f, x1 = x0 + bw + 4.f, x2 = x1 + bw + 4.f;
-            for (float bx : { x0, x1, x2 }) subBoxes.push_back ({ Rect (bx, by, bw, bh), ac });
-            label ("BODY", { x0 + 7.f, by + 4.f, 50.f, 12.f }, 10.f, col::chipText, juce::Justification::centredLeft, true, 0.2f);
-            label ("INPUT", { x1 + 7.f, by + 4.f, 50.f, 12.f }, 10.f, col::chipText, juce::Justification::centredLeft, true, 0.2f);
-            label ("GATE", { x2 + 7.f, by + 4.f, 40.f, 12.f }, 10.f, col::chipText, juce::Justification::centredLeft, true, 0.2f);
-            // BODY: the VG-8 bowed tone curve or a violin body (an impulse response), on guitar and voice
+            const float x0 = r.getX() + 18.f, cx0 = r.getX() + 76.f, y0 = r.getY() + 126.f, step = 36.f;
+            subBoxes.push_back ({ Rect (r.getX() + 8.f, y0 - 8.f, r.getWidth() - 16.f, 3.f * step + 6.f), ac });
+            auto rowName = [&] (const char* nm, float y) { label (nm, { x0, y, 58.f, 22.f }, 10.f, col::chipText, juce::Justification::centredLeft, true, 0.2f); };
+            // BODY
+            rowName ("BODY", y0);
             bodyC = chip (Chip::custom, "", "BODY", ac, "BODY: an instrument's resonance on the whole sound - the VG-8 bowed tone curve, or a violin body "
                                                        "(an impulse response; you can load your own). Part of SPACE (off with it).", g);
             bodyC->textFn = [this]
             {
                 const int ir = juce::roundToInt (getParam ("bodyIr"));
-                if (ir > 0) return proc.apvts.getParameter ("bodyIr")->getCurrentValueAsText().toUpperCase().replace ("VIOLIN ", "VIOL. ");
-                return String (getParam ("bowedBody") > 0.5f ? "VG-8" : "OFF");
+                if (ir > 0) return proc.apvts.getParameter ("bodyIr")->getCurrentValueAsText().toUpperCase();
+                return String (getParam ("bowedBody") > 0.5f ? "VG-8 TONE" : "OFF");
             };
             bodyC->litFn = [this] { return getParam ("bodyIr") > 0.5f || getParam ("bowedBody") > 0.5f; };
-            bodyC->setSize ((int) bw - 10, 22);
+            bodyC->setSize (94, 22);
             bodyC->onPress = [this] { bodyMenu(); };
-            bodyMixC = valueChip ("bodyMix", "", 0, ac, g);   // only for a body IR (faded otherwise)
-            named (bodyC, "TYPE", x0 + bw * 0.5f, by + 27.f);
-            named (bodyMixC, "MIX", x0 + bw * 0.5f, by + 61.f);
-            // INPUT
+            bodyMixC = valueChip ("bodyMix", "MIX", 0, ac, g);   // only for a body IR (faded otherwise)
+            flow ({ bodyC, bodyMixC }, cx0, y0, 6.f);
+            // INPUT: what feeds the reverb
+            rowName ("FEED", y0 + step);   // what feeds the reverb
             auto* send = chip (Chip::menu, "smearSend", "", ac, "What feeds the reverb: always, following the swell, or an expression pedal.", g);
-            send->setSize (juce::jmin (send->getWidth(), (int) bw - 10), 22);
-            auto* thr = valueChip ("smearThresh", "", 0, ac, g);
-            named (send, "FEED", x1 + bw * 0.5f, by + 27.f);
-            named (thr, "ONLY ABOVE", x1 + bw * 0.5f, by + 61.f);
-            // GATE
-            auto* gate = chip (Chip::toggle, "smearGate", "ON", ac, "Gate: the reverb is cut shortly after you stop playing.", g);
-            gateHold = valueChip ("smearHold", "", 0, ac, g);
-            gateCut  = valueChip ("smearCut", "", 0, ac, g);
-            gate->setTopLeftPosition (juce::roundToInt (x2 + bw - 6.f - (float) gate->getWidth()), juce::roundToInt (by + 2.f));
-            named (gateHold, "HOLD", x2 + bw * 0.5f, by + 27.f);
-            named (gateCut, "FADE", x2 + bw * 0.5f, by + 61.f);
+            send->setSize (94, 22);
+            auto* thr = valueChip ("smearThresh", "ABOVE", 0, ac, g);
+            flow ({ send, thr }, cx0, y0 + step, 6.f);
+            // GATE: its switch heads the row
+            auto* gate = chip (Chip::toggle, "smearGate", "GATE", ac, "Gate: the reverb is cut shortly after you stop playing.", g);
+            gate->setSize (54, 22);
+            gate->setTopLeftPosition (juce::roundToInt (x0 - 8.f), juce::roundToInt (y0 + 2.f * step));   // its text lines up with BODY / INPUT
+            gateHold = valueChip ("smearHold", "HOLD", 0, ac, g);
+            gateCut  = valueChip ("smearCut", "FADE", 0, ac, g);
+            flow ({ gateHold, gateCut }, cx0, y0 + 2.f * step, 6.f);
             // DARK: the reverb's tone, in the header's free right end
             auto* dark = chip (Chip::toggle, "smearDark", "DARK", ac, "A darker reverb.", g);
             dark->setTopLeftPosition (juce::roundToInt (r.getRight() - 12.f - (float) dark->getWidth()), juce::roundToInt (r.getY() + 9.f));
@@ -2800,6 +2819,55 @@ struct PolySwellEditor::Board : juce::Component, Host, juce::Timer
                 if (auto* prm = proc.apvts.getParameter (id))
                 { prm->beginChangeGesture(); prm->setValueNotifyingHost (prm->getDefaultValue()); prm->endChangeGesture(); }
         });
+    }
+
+    juce::StringArray layoutReport()
+    {
+        struct Item { Rect r; String what; int mod; };
+        std::vector<Item> items;
+        auto modOf = [] (Rect r) { for (int i = 0; i < 6; ++i) if (i != 4 && moduleRect (i).contains (r.getCentre())) return i; return -1; };
+        for (auto* c : getChildren())
+        {
+            if (! c->isVisible() || c == &window || c == &drawer) continue;
+            Rect r = c->getBounds().toFloat();
+            String what = c->getName();
+            if (auto* k = dynamic_cast<Knob*> (c))
+            {
+                what = "knob " + k->id;
+                if ((int) k->getProperties()["kind"] < 3) r = r.reduced (r.getWidth() * 0.2f);   // the round knob, not its square
+            }
+            else if (auto* ch = dynamic_cast<Chip*> (c)) what = "chip " + ch->shown();
+            else if (dynamic_cast<Led*> (c) != nullptr) { what = "led"; r = r.reduced (10.f); }
+            else if (dynamic_cast<Seg*> (c) != nullptr) what = "segments";
+            if (what.isEmpty()) what = "component";
+            items.push_back ({ r, what, modOf (r) });
+        }
+        for (auto& t : texts)
+        {
+            const auto f = uiFont (t.size, t.bold, t.track);
+            const float w = juce::GlyphArrangement::getStringWidth (f, t.s), h = t.size * 1.05f;
+            float x = t.r.getCentreX() - w * 0.5f;
+            if (t.j == juce::Justification::centredLeft) x = t.r.getX();
+            else if (t.j == juce::Justification::centredRight) x = t.r.getRight() - w;
+            const Rect tr (x, t.r.getCentreY() - h * 0.5f, w, h);
+            items.push_back ({ tr, "text '" + t.s + "'", modOf (tr) });
+        }
+        juce::StringArray out;
+        out.add ("checked " + String ((int) items.size()) + " controls and labels");
+        for (auto& it : items)   // a control that sits in a box must stay inside it
+            for (auto& sb : subBoxes)
+                if (sb.first.contains (it.r.getCentre()) && ! sb.first.expanded (1.f).contains (it.r)) out.add (it.what + " leaves its box");
+        for (size_t a = 0; a < items.size(); ++a)
+        {
+            if (items[a].mod >= 0 && ! moduleRect (items[a].mod).reduced (2.f).contains (items[a].r))
+                out.add (items[a].what + " leaves its module");
+            for (size_t b = a + 1; b < items.size(); ++b)
+            {
+                const auto x = items[a].r.getIntersection (items[b].r);
+                if (x.getWidth() > 1.f && x.getHeight() > 1.f) out.add (items[a].what + "  overlaps  " + items[b].what);
+            }
+        }
+        return out;
     }
 
     void listenToPanelControls()
@@ -2964,33 +3032,18 @@ struct PolySwellEditor::Board : juce::Component, Host, juce::Timer
                 { ccs.addItem (200 + i, "CC " + String (cc) + ": " + rp->getName (30) + "  (click to forget)"); ++mapped; }
         if (mapped == 0) ccs.addItem (199, "None yet: right-click a knob or footswitch to learn one", false);
         m.addSubMenu ("MIDI controls (footswitch, expression pedal)", ccs);
-        juce::PopupMenu fine, slopeM, ovM, maxM;
-        const auto sn = proc.apvts.getParameter ("slope")->getAllValueStrings();
-        for (int i = 0; i < sn.size(); ++i) slopeM.addItem (300 + i, sn[i], true, juce::roundToInt (getParam ("slope")) == i);
+        juce::PopupMenu fine, ovM, maxM;
         const auto hn = proc.apvts.getParameter ("fbHarmonic")->getAllValueStrings();
         for (int i = 0; i < hn.size(); ++i) ovM.addItem (320 + i, hn[i], true, juce::roundToInt (getParam ("fbHarmonic")) == i);
         static const int maxes[5] = { 12, 18, 24, 30, 36 };
         for (int i = 0; i < 5; ++i) maxM.addItem (340 + i, String (maxes[i]) + " dB", true, std::abs (getParam ("sustainMax") - (float) maxes[i]) < 0.5f);
-        fine.addSubMenu ("Filter slope", slopeM);
         fine.addSubMenu ("Feedback overtone (when AMP is off)", ovM);
         fine.addSubMenu ("The most SUSTAIN and FEEDBACK may lift a note", maxM);
-        juce::PopupMenu detM;
-        static const float cents[6] = { 5.f, 7.f, 10.1f, 15.f, 20.f, 25.f };
-        for (int i = 0; i < 6; ++i)
-            detM.addItem (360 + i, String (cents[i], cents[i] == 10.1f ? 1 : 0) + " cents" + (i == 2 ? " (POG2)" : ""), true, std::abs (getParam ("detune") - cents[i]) < 0.05f);
-        fine.addSubMenu ("Detune amount", detM);
         m.addSubMenu ("Fine tuning", fine);
         m.addSectionHeader ("Window");
         const float sizes[] = { 0.75f, 1.f, 1.25f, 1.5f, 2.f };
         for (int i = 0; i < 5; ++i) size.addItem (40 + i, String (juce::roundToInt (sizes[i] * 100)) + " %", true, std::abs (proc.uiScale - sizes[i]) < 0.01f);
         m.addSubMenu ("Size", size);
-        m.addItem (4, panelOpen ? "Hide the effects panel" : "Show the effects panel");
-        juce::PopupMenu curveM;
-        const char* curves[3] = { "Slow (starts quiet, grows evenly)", "Bowed (an S-curve)", "POG2 (default: loud quickly, long tail)" };
-        for (int i : { 2, 0, 1 }) curveM.addItem (390 + i, curves[i], true, juce::roundToInt (getParam ("swellShape")) == i);
-        curveM.addSeparator();
-        curveM.addItem (395, "MATCH: swells end as loud as the pick (instead of the POG2's gain)", true, getParam ("levelMatch") > 0.5f);
-        m.addSubMenu ("Swell curve", curveM);
         juce::PopupMenu syncM;
         syncM.addItem (400, "Off", true, getParam ("sync") < 0.5f);
         {
@@ -3006,19 +3059,14 @@ struct PolySwellEditor::Board : juce::Component, Host, juce::Timer
         {
             auto flip = [this] (const char* id) { setParam (id, getParam (id) > 0.5f ? 0.f : 1.f); };
             if (r >= 380 && r < 380 + kNumSkins) applySkin (r - 380);
-            else if (r >= 390 && r < 393) setParam ("swellShape", (float) (r - 390));
-            else if (r == 395) setParam ("levelMatch", getParam ("levelMatch") > 0.5f ? 0.f : 1.f);
             else if (r == 400) setParam ("sync", 0.f);
             else if (r >= 410 && r < 440) { setParam ("syncDiv", (float) (r - 410)); setParam ("sync", 1.f); }
-            else if (r >= 360 && r < 366) setParam ("detune", cents[r - 360]);
             else if (r >= 340 && r < 345) setParam ("sustainMax", (float) maxes[r - 340]);
             else if (r >= 320 && r < 330) setParam ("fbHarmonic", (float) (r - 320));
-            else if (r >= 300 && r < 310) setParam ("slope", (float) (r - 300));
             else if (r >= 200) { if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (proc.getParameters()[r - 200])) proc.forgetCc (rp->getParameterID()); }
             else if (r == 1) flip ("smoothRepick");
             else if (r == 2) flip ("limiter");
             else if (r == 3) flip ("lowLatency");
-            else if (r == 4) editor.setPanelOpen (! proc.uiPedalsOpen);
             else if (r >= 40) editor.setUiScale (sizes[r - 40]);
             else if (r >= 20) setParam ("midiOut", (float) (r - 20));
         });
@@ -3310,7 +3358,7 @@ struct PolySwellEditor::Board : juce::Component, Host, juce::Timer
     std::vector<Text> texts;
     IconButton prevB { IconButton::prev, "Previous preset" }, nextB { IconButton::next, "Next preset" },
                undoB { IconButton::undo, "Undo" }, redoB { IconButton::redo, "Redo" },
-               gearB { IconButton::gear, "Settings: re-pick, limiter, low latency, MIDI out, window size" },
+               gearB { IconButton::more, "Settings: re-pick, limiter, latency, MIDI, fine tuning, tempo sync, window size, skin" },
                panelB { IconButton::panel, "Show or hide the effects panel" };
     Lcd lcd;
     Chip* saveC = nullptr; Chip* skinC = nullptr; Chip* helpC = nullptr; bool helpMode = false; juce::Component* bodyMixC = nullptr;
@@ -3371,6 +3419,7 @@ void PolySwellEditor::setPanelOpen (bool open)
 void PolySwellEditor::showKnobView (const juce::String& paramId, bool on) { board->showKnobView (paramId, on); }
 
 void PolySwellEditor::setSkin (int index) { board->applySkin (index); }
+juce::StringArray PolySwellEditor::layoutReport() { return board->layoutReport(); }
 void PolySwellEditor::setHelpMode (bool on) { tooltips.setMillisecondsBeforeTipAppears (on ? 40 : 600); }
 
 void PolySwellEditor::setUiScale (float scale)
